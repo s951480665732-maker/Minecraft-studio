@@ -54,9 +54,27 @@
       if (p.bone) return; const b = w.get(p.id).box; any = true;
       for (let i = 0; i < 8; i++) { const c = M.pt(b, [(i & 1) - 0.5, ((i >> 1) & 1) - 0.5, ((i >> 2) & 1) - 0.5]); for (let k = 0; k < 3; k++) { mn[k] = Math.min(mn[k], c[k]); mx[k] = Math.max(mx[k], c[k]); } }
     });
-    if (!any) { MC.cam.target = [0, 8, 0]; MC.cam.dist = 70; return; }
-    MC.cam.target = [(mn[0] + mx[0]) / 2, (mn[1] + mx[1]) / 2, (mn[2] + mx[2]) / 2];
-    MC.cam.dist = Math.max(mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]) * 1.9 + 24;
+    let ctr, D;
+    if (!any) { ctr = [0, 8, 0]; D = 70; }
+    else { ctr = [(mn[0] + mx[0]) / 2, (mn[1] + mx[1]) / 2, (mn[2] + mx[2]) / 2]; D = Math.max(mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]) * 1.9 + 24; }
+    IO.lookAt(ctr, D);
+  };
+  // поставить камеру так, чтобы центр был перед ней на расстоянии D (в полёте — глаз отъезжает, взгляд сохраняется)
+  IO.lookAt = (ctr, D) => {
+    const c = MC.cam, d = MC.camDir();
+    if (c.fly) { c.dist = 1; const eye = [ctr[0] + D * d[0], ctr[1] + D * d[1], ctr[2] + D * d[2]]; c.target = [eye[0] - d[0], eye[1] - d[1], eye[2] - d[2]]; }
+    else { c.target = ctr; c.dist = D; }
+  };
+  // «Фокус» на выбранной части
+  IO.focusSel = () => {
+    const ps = MC.Edit.sels(); if (!ps.length) return IO.frame();
+    const W = MC.worlds(MC.A.base()); let mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9];
+    ps.forEach((p) => {
+      const w = W.get(p.id); if (!w) return;
+      if (p.bone) { const q = M.pt(w.joint, [0, 0, 0]); for (let k = 0; k < 3; k++) { mn[k] = Math.min(mn[k], q[k] - 4); mx[k] = Math.max(mx[k], q[k] + 4); } return; }
+      for (let i = 0; i < 8; i++) { const c = M.pt(w.box, [(i & 1) - 0.5, ((i >> 1) & 1) - 0.5, ((i >> 2) & 1) - 0.5]); for (let k = 0; k < 3; k++) { mn[k] = Math.min(mn[k], c[k]); mx[k] = Math.max(mx[k], c[k]); } }
+    });
+    IO.lookAt([(mn[0] + mx[0]) / 2, (mn[1] + mx[1]) / 2, (mn[2] + mx[2]) / 2], Math.max(Math.max(mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]) * 1.9, 8));
   };
   IO.setModel = (m, opts = {}) => {
     if (MC.Script.rt) MC.Script.stop();
@@ -270,17 +288,34 @@
 
   IO.loadImg = loadImg; IO.imgData = imgData;
 
-  async function importMC(obj, fallbackName) {
+  const nearestRes = (n) => MC.RES.find((r) => r >= n) || 128;
+  const baseName = (str) => String(str || '').split(/[\\/:]/).pop().replace(/\.[^.]+$/, '').toLowerCase();
+  const fileName = (n) => String(n).split(/[\\/]/).pop().replace(/\.[^.]+$/, '');
+  const extOf = (n) => ((String(n).match(/\.([^.\/\\]+)$/) || [])[1] || '').toLowerCase();
+
+  // Minecraft Java JSON / Blockbench .bbmodel. extra: { имя-файла-текстуры → ImageData } (текстуры из ZIP)
+  async function importMC(obj, fallbackName, extra) {
+    extra = extra || {};
     const els = obj.elements || [], meta = obj.meta || {};
-    const shift = !obj.meta || meta.model_format === 'java_block' ? 8 : 0;
-    // текстуры
-    const imgs = [];
-    const texList = Array.isArray(obj.textures) ? obj.textures : [];
-    for (const t of texList) { try { imgs.push(t.source ? imgData(await loadImg(t.source)) : null); } catch (e) { imgs.push(null); } }
-    const res = obj.resolution ? [obj.resolution.width, obj.resolution.height] : obj.texture_size || [16, 16];
+    const isBB = !!(obj.resolution || obj.meta);
+    const shift = !isBB || meta.model_format === 'java_block' ? 8 : 0;
+    const imgs = [], dict = obj.textures && !Array.isArray(obj.textures) ? obj.textures : {};
+    if (Array.isArray(obj.textures)) for (const t of obj.textures) { try { imgs.push(t.source ? imgData(await loadImg(t.source)) : null); } catch (e) { imgs.push(null); } }
+    const uvSpace = isBB ? [(obj.resolution && obj.resolution.width) || 16, (obj.resolution && obj.resolution.height) || 16] : [16, 16];
+    const anyImg = () => imgs.find(Boolean) || Object.values(extra)[0] || null;
+    const getImg = (face) => {
+      const t = face.texture;
+      if (typeof t === 'number') return imgs[t] || anyImg();
+      if (typeof t === 'string') {
+        let k = t.replace(/^#/, ''), n = 0;
+        while (typeof dict[k] === 'string' && dict[k][0] === '#' && n++ < 6) k = dict[k].slice(1);
+        const path = typeof dict[k] === 'string' ? dict[k] : k;
+        return extra[k.toLowerCase()] || extra[baseName(path)] || anyImg();
+      }
+      return anyImg();
+    };
     const m = Mo.newModel(obj.name || fallbackName || 'Импорт'); S.model = m;
     const byId = {}; els.forEach((e) => { byId[e.uuid || e.name] = e; });
-    const palette = ['#9a9a9a', '#c0ab7a', '#6b8e5a', '#7a8fb0'];
     const mkEl = (e, parentId, parentOrigin) => {
       const f = e.from, t = e.to; if (!f || !t) return;
       const c = [0, 1, 2].map((i) => (f[i] + t[i]) / 2);
@@ -289,17 +324,19 @@
         if (Array.isArray(e.rotation)) { rot = e.rotation.slice(); origin = e.origin || c; }
         else { origin = e.rotation.origin || c; rot['xyz'.indexOf(e.rotation.axis)] = e.rotation.angle || 0; }
       } else if (e.origin) origin = e.origin;
-      const sh = parentOrigin ? [0, 0, 0] : [shift, 0, shift];
-      const base = parentOrigin || [0, 0, 0];
-      const p = Mo.addPart({ name: e.name || 'Куб', parent: parentId, pos: origin.map((q, i) => q - base[i] - sh[i]), off: c.map((q, i) => q - origin[i]), size: [0, 1, 2].map((i) => Math.abs(t[i] - f[i])), rot, color: palette[0] });
+      // разрешение текстуры подбираем по самой крупной грани
+      let px = 16;
+      MC.FACES.forEach((fc) => { const face = (e.faces || {})[fc.name]; if (!face || !face.uv) return; const im = getImg(face); if (!im) return; px = Math.max(px, Math.abs(face.uv[2] - face.uv[0]) * (im.width / uvSpace[0]), Math.abs(face.uv[3] - face.uv[1]) * (im.height / uvSpace[1])); });
+      const res = nearestRes(Math.min(128, Math.ceil(px)));
+      const sh = parentOrigin ? [0, 0, 0] : [shift, 0, shift], base = parentOrigin || [0, 0, 0];
+      const p = Mo.addPart({ name: e.name || 'Куб', parent: parentId, pos: origin.map((q, i) => q - base[i] - sh[i]), off: c.map((q, i) => q - origin[i]), size: [0, 1, 2].map((i) => Math.max(0.1, Math.abs(t[i] - f[i]))), rot, color: '#9a9a9a', res });
       let any = false;
       MC.FACES.forEach((fc, fi) => {
         const face = (e.faces || {})[fc.name]; if (!face || !face.uv) return;
-        const ti = typeof face.texture === 'string' ? parseInt(face.texture.replace('#', ''), 10) : face.texture == null ? 0 : face.texture;
-        const im = imgs[ti || 0]; if (!im) return;
-        const sx = im.width / res[0], sy = im.height / res[1], [x1, y1, x2, y2] = face.uv;
-        for (let yy = 0; yy < 16; yy++) for (let xx = 0; xx < 16; xx++) {
-          const u = Math.floor((x1 + (x2 - x1) * (xx + 0.5) / 16) * sx), v = Math.floor((y1 + (y2 - y1) * (yy + 0.5) / 16) * sy);
+        const im = getImg(face); if (!im) return;
+        const sx = im.width / uvSpace[0], sy = im.height / uvSpace[1], [x1, y1, x2, y2] = face.uv;
+        for (let yy = 0; yy < res; yy++) for (let xx = 0; xx < res; xx++) {
+          const u = Math.floor((x1 + ((x2 - x1) * (xx + 0.5)) / res) * sx), v = Math.floor((y1 + ((y2 - y1) * (yy + 0.5)) / res) * sy);
           if (u < 0 || v < 0 || u >= im.width || v >= im.height) continue;
           const i = (v * im.width + u) * 4; MC.setPx(p.tex, fi, xx, yy, [im.data[i], im.data[i + 1], im.data[i + 2], im.data[i + 3]]); any = true;
         }
@@ -316,25 +353,110 @@
     };
     if (Array.isArray(obj.outliner) && obj.outliner.length) walk(obj.outliner, null, null);
     else els.forEach((e) => mkEl(e, null, null));
+    if (!m.parts.length) throw new Error('в модели нет кубиков (elements)');
     return m;
   }
 
+  // OBJ: каждый объект (o/g) → кубик по габаритам (форма и текстура не переносятся)
+  function importOBJ(text, name) {
+    const verts = [], objs = []; let cur = null;
+    text.split(/\r?\n/).forEach((line) => {
+      const t = line.trim().split(/\s+/);
+      if (t[0] === 'v') verts.push([+t[1], +t[2], +t[3]]);
+      else if (t[0] === 'o' || t[0] === 'g') { cur = { name: t.slice(1).join(' ') || 'Объект', idx: new Set() }; objs.push(cur); }
+      else if (t[0] === 'f') { if (!cur) { cur = { name: name || 'Объект', idx: new Set() }; objs.push(cur); } for (let i = 1; i < t.length; i++) { let v = parseInt(t[i], 10); if (!v) continue; if (v < 0) v = verts.length + v + 1; cur.idx.add(v - 1); } }
+    });
+    const boxes = objs.filter((o) => o.idx.size >= 3).slice(0, 300).map((o) => {
+      const mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9];
+      o.idx.forEach((i) => { const v = verts[i]; if (!v) return; for (let k = 0; k < 3; k++) { mn[k] = Math.min(mn[k], v[k]); mx[k] = Math.max(mx[k], v[k]); } });
+      return { name: o.name, mn, mx };
+    }).filter((b) => b.mn.every(isFinite));
+    if (!boxes.length) throw new Error('в OBJ не найдено граней');
+    const gmn = [1e9, 1e9, 1e9], gmx = [-1e9, -1e9, -1e9];
+    boxes.forEach((b) => { for (let k = 0; k < 3; k++) { gmn[k] = Math.min(gmn[k], b.mn[k]); gmx[k] = Math.max(gmx[k], b.mx[k]); } });
+    const dim = Math.max(gmx[0] - gmn[0], gmx[1] - gmn[1], gmx[2] - gmn[2]) || 1;
+    const k = dim <= 8 ? 16 : dim > 200 ? 32 / dim : 1; // единицы: блоки (×16), пиксели (×1) или огромные (вписать в 32)
+    const m = Mo.newModel(name || 'OBJ'); S.model = m;
+    const pal = ['#9a9a9a', '#c0ab7a', '#6b8e5a', '#7a8fb0', '#b07a7a'];
+    boxes.forEach((b, i) => {
+      const c = [0, 1, 2].map((a) => (b.mn[a] + b.mx[a]) / 2);
+      const p = Mo.addPart({ name: b.name, pos: [(c[0] - (gmn[0] + gmx[0]) / 2) * k, (c[1] - gmn[1]) * k, (c[2] - (gmn[2] + gmx[2]) / 2) * k], size: [0, 1, 2].map((a) => Math.max(0.5, (b.mx[a] - b.mn[a]) * k)), color: pal[i % pal.length] });
+      MC.Edit.noise(p.id, 0.06);
+    });
+    return m;
+  }
+
+  // ZIP: читаем (хранение и deflate)
+  IO.readZip = async (buf) => {
+    const dv = new DataView(buf), u8 = new Uint8Array(buf);
+    let e = -1;
+    for (let i = buf.byteLength - 22; i >= Math.max(0, buf.byteLength - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { e = i; break; }
+    if (e < 0) throw new Error('это не ZIP-архив');
+    const n = dv.getUint16(e + 10, true); let p = dv.getUint32(e + 16, true); const out = [];
+    for (let k = 0; k < n; k++) {
+      if (dv.getUint32(p, true) !== 0x02014b50) break;
+      const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true), nl = dv.getUint16(p + 28, true), el = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), off = dv.getUint32(p + 42, true);
+      const name = new TextDecoder().decode(u8.subarray(p + 46, p + 46 + nl));
+      p += 46 + nl + el + cl;
+      if (name.endsWith('/')) continue;
+      const start = off + 30 + dv.getUint16(off + 26, true) + dv.getUint16(off + 28, true);
+      let data = u8.slice(start, start + csize);
+      if (method === 8) {
+        if (typeof DecompressionStream === 'undefined') throw new Error('этот WebView не умеет распаковывать ZIP — распакуйте архив и импортируйте файлы по отдельности');
+        data = new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+      } else if (method !== 0) continue;
+      out.push({ name, data });
+    }
+    return out;
+  };
+  IO.importZip = async (file) => {
+    const files = await IO.readZip(await file.arrayBuffer());
+    if (!files.length) throw new Error('архив пуст');
+    const extra = {}, imgsRaw = [], jsons = [], objs = [];
+    for (const f of files) {
+      const x = extOf(f.name);
+      if (/^(png|jpe?g|webp|gif|bmp)$/.test(x)) {
+        try { const url = URL.createObjectURL(new Blob([f.data])); const im = await loadImg(url); extra[baseName(f.name)] = imgData(im); imgsRaw.push(f); setTimeout(() => URL.revokeObjectURL(url), 4000); } catch (e) {}
+      } else if (x === 'json' || x === 'bbmodel') { try { jsons.push({ name: f.name, obj: JSON.parse(new TextDecoder().decode(f.data)) }); } catch (e) {} }
+      else if (x === 'obj') objs.push(f);
+    }
+    const isModel = (o) => o && (o.format === 'mcstudio' || o.elements);
+    const model = jsons.find((j) => j.obj.format === 'mcstudio') || jsons.find((j) => isModel(j.obj));
+    let did = 0;
+    if (model) { await IO.importJSON(model.obj, fileName(model.name), extra); did++; }
+    else if (objs.length) { const m = importOBJ(new TextDecoder().decode(objs[0].data), fileName(objs[0].name)); IO.setModel(m); IO.frame(); MC.ui.toast('OBJ из архива: объекты стали кубиками по габаритам'); did++; }
+    for (const j of jsons) if (j !== model && !isModel(j.obj)) { try { await IO.importJSON(j.obj, baseName(j.name), extra); did++; } catch (e) {} }
+    if (!did && imgsRaw.length) { const f = imgsRaw[0]; await MC.Assets.imageDialog(new File([f.data], f.name.split('/').pop(), { type: 'image/' + (extOf(f.name) === 'jpg' ? 'jpeg' : extOf(f.name)) })); did++; }
+    if (!did) throw new Error('в архиве нет ни модели (.json, .bbmodel, .obj), ни картинок');
+  };
+
+  // JSON любого поддерживаемого вида
+  IO.importJSON = async (obj, name, extra) => {
+    if (obj && obj.format === 'mcstudio') { const m = MC.deserialize(obj); m.id = MC.uid(); S.model = m; IO.setModel(m); }
+    else if (obj && obj.format === 'mcanim') return MC.Assets.importAnim(obj);
+    else if (obj && obj.format === 'mcpose') return MC.Assets.importPose(obj);
+    else if (obj && obj.format === 'mctex') return MC.Assets.importTex(obj);
+    else if (obj && obj.elements) { const m = await importMC(obj, name, extra); IO.setModel(m); IO.frame(); }
+    else throw new Error('в JSON нет модели (нужны elements) — это не Minecraft/Blockbench/mcstudio файл');
+    MC.ui.toast('Импортировано: ' + S.model.name + ' (' + S.model.parts.length + ' частей)');
+  };
+
+  // универсальный импорт: тип определяем по содержимому, а не по расширению (на Android оно часто пустое)
   IO.importFile = async (file) => {
     try {
-      if (/^image\//.test(file.type) || /\.(png|jpe?g|gif|webp|bmp)$/i.test(file.name)) return await MC.Assets.imageDialog(file);
-      const obj = JSON.parse(await file.text());
-      const name = file.name.replace(/\.(mcstudio\.|mcanim\.|mcpose\.)?(json|bbmodel)$/i, '');
-      if (obj.format === 'mcstudio') { const m = MC.deserialize(obj); m.id = MC.uid(); S.model = m; IO.setModel(m); }
-      else if (obj.format === 'mcanim') return MC.Assets.importAnim(obj);
-      else if (obj.format === 'mcpose') return MC.Assets.importPose(obj);
-      else if (obj.format === 'mctex') return MC.Assets.importTex(obj);
-      else if (obj.elements) { const m = await importMC(obj, name); IO.setModel(m); IO.frame(); }
-      else throw new Error('неизвестный формат');
-      MC.ui.toast('Импортировано: ' + S.model.name + ' (' + S.model.parts.length + ' частей)');
+      const head = new Uint8Array(await file.slice(0, 16).arrayBuffer());
+      const is = (...b) => b.every((v, i) => head[i] === v);
+      const ext = extOf(file.name), name = file.name.replace(/\.(mcstudio\.|mcanim\.|mcpose\.)?[^.]+$/i, '');
+      if (is(0x89, 0x50, 0x4e, 0x47) || is(0xff, 0xd8, 0xff) || is(0x47, 0x49, 0x46) || (is(0x52, 0x49, 0x46, 0x46) && head[8] === 0x57) || is(0x42, 0x4d) || /^image\//.test(file.type)) return await MC.Assets.imageDialog(file);
+      if (is(0x50, 0x4b)) return await IO.importZip(file);
+      const text = await file.text(), t = text.replace(/^﻿/, '').trimStart();
+      if (t[0] === '{' || t[0] === '[') return await IO.importJSON(JSON.parse(t), name);
+      if (ext === 'obj' || /^(mtllib|o |g |v )/m.test(t.slice(0, 4000))) { const m = importOBJ(t, name); IO.setModel(m); IO.frame(); return MC.ui.toast('OBJ: каждый объект стал кубиком по габаритам (форма и текстура не переносятся). Лучше импортируйте Minecraft JSON / .bbmodel / .mcstudio.json'); }
+      throw new Error('не понимаю этот файл (' + (ext || 'без расширения') + '). Поддерживается: .mcstudio.json, Minecraft JSON, .bbmodel, ZIP, OBJ, PNG/JPG, .mcanim.json, .mcpose.json');
     } catch (e) { console.error(e); MC.ui.toast('Ошибка импорта: ' + e.message); }
   };
   IO.pickFile = (accept, cb) => {
-    const i = document.createElement('input'); i.type = 'file'; i.accept = accept || '*/*'; i.style.display = 'none';
+    const i = document.createElement('input'); i.type = 'file'; if (accept && accept !== '*/*') i.accept = accept; i.style.display = 'none';
     i.onchange = () => { if (i.files[0]) cb(i.files[0]); i.remove(); };
     document.body.appendChild(i); i.click();
   };

@@ -18,7 +18,7 @@
   MC.S = {
     model: null, sel: null, tool: 'select',
     animMode: false, animId: null, time: 0, animPlaying: false,
-    playMode: false, snapPos: 1, snapRot: 15, showGrid: true,
+    playMode: false, space: 'local', multi: [], boxAdd: false, flySpeed: 1, invertLook: false, snapPos: 1, snapRot: 15, showGrid: true,
     paint: { color: '#d94a3a', tool: 'pencil', size: 1 },
     dirty: false,
   };
@@ -288,5 +288,16 @@
   // commit — зафиксировать изменение (история + автосохранение + перерисовка панелей)
   MC.commit = () => { H.push(); MC.touch(); MC.emit('structure'); };
   MC.touch = () => { S.dirty = true; MC.emit('change'); };
-  MC.select = (id) => { S.sel = id; MC.emit('select'); };
+  // выбор: S.sel — главная часть, S.multi — весь список выбранных (рамка / несколько касаний)
+  MC.sels = () => {
+    if (!S.sel) return [];
+    const ids = (S.multi || []).filter((id) => Mo.part(id));
+    return ids.includes(S.sel) ? ids : [S.sel];
+  };
+  MC.select = (id) => { S.sel = id || null; S.multi = id ? [id] : []; MC.emit('select'); };
+  MC.selectMany = (ids) => { ids = ids.filter((id) => Mo.part(id)); S.multi = ids; S.sel = ids.length ? ids[ids.length - 1] : null; MC.emit('select'); };
+  MC.toggleSel = (id) => {
+    const ids = MC.sels();
+    if (ids.includes(id)) MC.selectMany(ids.filter((q) => q !== id)); else MC.selectMany(ids.concat(id));
+  };
 })();

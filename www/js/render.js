@@ -102,7 +102,7 @@
   };
   R.updateCamera = () => {
     const c = MC.cam;
-    c.pitch = MC.clamp(c.pitch, -1.5, 1.5); c.dist = MC.clamp(c.dist, 6, 900);
+    c.pitch = MC.clamp(c.pitch, -1.55, 1.55); c.dist = c.fly ? 1 : MC.clamp(c.dist, 6, 900);
     const eye = R.cameraEye();
     R.eye = eye;
     R.view = M.lookAt(eye, c.target, [0, 1, 0]);
@@ -190,16 +190,17 @@
     gl.uniformMatrix4fv(pl.u.uVP, false, R.vp);
     gl.disable(gl.DEPTH_TEST);
     if (!opts.hideHelpers) {
+      const selSet = new Set(MC.sels());
       for (const p of S.model.parts) {
         const w = worlds.get(p.id); if (!w) continue;
         if (p.bone) {
           const L = 2.5, j = w.joint;
-          const col = p.id === S.sel ? [1, 0.9, 0.2, 1] : [0.9, 0.9, 0.9, 0.85];
+          const col = selSet.has(p.id) ? [1, 0.9, 0.2, 1] : [0.9, 0.9, 0.9, 0.85];
           const X = M.pt(j, [L, 0, 0]), Y = M.pt(j, [0, L, 0]), Z = M.pt(j, [0, 0, L]), O = M.pt(j, [0, 0, 0]);
           const d = [...O, ...col, ...X, ...col, ...O, ...col, ...Y, ...col, ...O, ...col, ...Z, ...col];
           const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(d), gl.DYNAMIC_DRAW);
           drawLines(b, gl.LINES, M.ident(), null, 6); gl.deleteBuffer(b);
-        } else if (p.id === S.sel) drawWire(w.box, [1, 0.88, 0.25, 1]);
+        } else if (selSet.has(p.id)) drawWire(w.box, p.id === S.sel ? [1, 0.88, 0.25, 1] : [1, 0.62, 0.15, 1]);
       }
     }
     gl.enable(gl.DEPTH_TEST);

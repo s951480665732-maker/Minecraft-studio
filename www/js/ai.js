@@ -59,7 +59,7 @@
       name: a.name, length: a.length, loop: a.loop,
       keys: Object.entries(a.tracks).flatMap(([id, tr]) => Object.entries(tr).flatMap(([prop, ks]) => ks.map((k) => ({ part: (Mo.part(id) || {}).name, prop, t: k.t, v: r3(k.v), i: k.i })))),
     }));
-    return { model: S.model.name, selected: sel ? sel.name : null, units: '1 block = 16 units, Y up, front = +Z', parts, animations: anims, scripts: S.model.scripts.map((s) => ({ name: s.name, code: s.code })) };
+    return { model: S.model.name, selected: sel ? sel.name : null, selectedAll: MC.sels().length > 1 ? MC.sels().map((id) => (Mo.part(id) || {}).name) : undefined, units: '1 block = 16 units, Y up, front = +Z', parts, animations: anims, scripts: S.model.scripts.map((s) => ({ name: s.name, code: s.code })) };
   };
   AI.sceneText = (opts) => JSON.stringify(AI.scene(opts), null, 1);
 

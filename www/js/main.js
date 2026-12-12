@@ -13,6 +13,7 @@
   async function boot() {
     const gl = document.getElementById('gl'), ov = document.getElementById('ov');
     try { MC.R.init(gl); } catch (e) { document.body.insertAdjacentHTML('beforeend', '<div style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;background:#222;color:#fff;z-index:99">Не удалось запустить 3D (WebGL): ' + e.message + '</div>'); return; }
+    try { S.flySpeed = parseFloat(localStorage.getItem('mcs.flySpeed')) || 1; S.invertLook = localStorage.getItem('mcs.invert') === '1'; S.space = localStorage.getItem('mcs.space') || 'local'; if (localStorage.getItem('mcs.fly') !== '0') MC.setFly(true); } catch (e) { MC.setFly(true); }
     await IO.Store.init(); await MC.Assets.TexLib.init();
     MC.Edit.init(ov); U.init();
     let m = null;
@@ -25,12 +26,19 @@
     function frame(now) {
       const dt = Math.min(0.1, (now - prev) / 1000); prev = now;
       // джойстик: двигает точку, вокруг которой вращается камера
-      const c = MC.cam, sp = c.dist * 0.9 * dt;
-      if (U.joy[0] || U.joy[1]) {
-        const fx = -Math.sin(c.yaw), fz = -Math.cos(c.yaw), rx = Math.cos(c.yaw), rz = -Math.sin(c.yaw);
-        c.target[0] += (fx * -U.joy[1] + rx * U.joy[0]) * sp; c.target[2] += (fz * -U.joy[1] + rz * U.joy[0]) * sp;
+      const c = MC.cam;
+      if (c.fly) {
+        const sp = 70 * (S.flySpeed || 1) * dt;
+        if (U.joy[0] || U.joy[1]) MC.camMove(U.joy[0] * sp, 0, -U.joy[1] * sp);
+        if (U.vert) MC.camMove(0, U.vert * sp, 0);
+      } else {
+        const sp = c.dist * 0.9 * dt;
+        if (U.joy[0] || U.joy[1]) {
+          const fx = -Math.sin(c.yaw), fz = -Math.cos(c.yaw), rx = Math.cos(c.yaw), rz = -Math.sin(c.yaw);
+          c.target[0] += (fx * -U.joy[1] + rx * U.joy[0]) * sp; c.target[2] += (fz * -U.joy[1] + rz * U.joy[0]) * sp;
+        }
+        if (U.vert) c.target[1] += U.vert * sp;
       }
-      if (U.vert) c.target[1] += U.vert * sp;
       // время анимации
       const clip = MC.A.clip();
       if (S.animPlaying && clip && !MC.Script.rt) {
