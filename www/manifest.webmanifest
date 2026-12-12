@@ -1,0 +1,10 @@
+{
+  "name": "Minecraft Studio",
+  "short_name": "MC Studio",
+  "start_url": "index.html",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#1c1e26",
+  "theme_color": "#1c1e26",
+  "icons": [{ "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

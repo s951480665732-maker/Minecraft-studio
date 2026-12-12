@@ -1,0 +1,10 @@
+{
+  "appId": "com.minecraftstudio.app",
+  "appName": "Minecraft Studio",
+  "webDir": "www",
+  "backgroundColor": "#1c1e26",
+  "android": { "allowMixedContent": false },
+  "plugins": {
+    "CapacitorHttp": { "enabled": true }
+  }
+}
