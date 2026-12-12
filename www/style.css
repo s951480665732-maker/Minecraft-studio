@@ -177,3 +177,6 @@ canvas.pv { width: 96px; height: 96px; image-rendering: pixelated; background: r
 @media (max-width: 700px) { #partbar { bottom: calc(150px + var(--sab)); max-width: calc(100vw - 20px); } }
 .node .chk { font-size: 18px; line-height: 1; padding: 0 2px; opacity: .9; }
 body.panel-open #partbar { left: calc(140px + (100vw - var(--pw) - 290px) / 2); max-width: calc(100vw - var(--pw) - 290px); }
+#boxbar { position: absolute; left: 50%; transform: translateX(-50%); top: calc(84px + var(--sat)); z-index: 6; padding: 6px 8px; display: flex; gap: 6px; align-items: center; max-width: calc(100vw - 20px); flex-wrap: wrap; justify-content: center; }
+#boxbar .bt { font-size: 13px; padding: 0 6px; }
+#boxbar .mc.blue { background: var(--blue); box-shadow: inset 0 0 0 2px #8aa2ff; }

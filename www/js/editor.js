@@ -511,14 +511,15 @@
       if (tap) tap.moved += Math.abs(dx) + Math.abs(dy);
       if (mode === 'gizmo' && E.drag) updateGizmoDrag(x, y);
       else if (mode === 'paint') { if (E.paintAt(x, y)) E.stroke.changed = true; }
-      else if (mode === 'orbit') { const k = MC.cam.fly ? 0.0055 : 0.008, inv = S.invertLook ? -1 : 1; MC.camLook(-dx * k * inv, dy * k * inv); }
+      else if (mode === 'orbit') { if (S.camLock) return; const k = MC.cam.fly ? 0.0055 : 0.008, inv = S.invertLook ? -1 : 1; MC.camLook(-dx * k * inv, dy * k * inv); }
       else if (mode === 'marquee' && E.marquee) { E.marquee.x1 = x; E.marquee.y1 = y; }
-      else if (mode === 'pan') panBy(dx, dy);
+      else if (mode === 'pan') { if (!S.camLock) panBy(dx, dy); }
       else if (mode === 'pinch' && ptrs.size >= 2) {
         const [a, b] = [...ptrs.values()];
         const d = Math.hypot(a.x - b.x, a.y - b.y), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-        if (MC.cam.fly) { MC.camMove(0, 0, (d - pinch.last) * 0.45 * (S.flySpeed || 1)); pinch.last = d; }
-        else MC.cam.dist = pinch.dist * (pinch.d / Math.max(d, 10));
+        if (S.camLock) { pinch.mx = mx; pinch.my = my; pinch.last = d; return; }
+        if (!S.noZoom) { if (MC.cam.fly) MC.camMove(0, 0, (d - pinch.last) * 0.45 * (S.flySpeed || 1)); else MC.cam.dist = pinch.dist * (pinch.d / Math.max(d, 10)); }
+        pinch.last = d;
         panBy(mx - pinch.mx, my - pinch.my); pinch.mx = mx; pinch.my = my;
       }
     });
@@ -530,13 +531,13 @@
       else if (mode === 'marquee' && E.marquee) {
         const m = E.marquee; E.marquee = null;
         if (Math.abs(m.x1 - m.x0) + Math.abs(m.y1 - m.y0) < 12) onTap(m.x0, m.y0);
-        else { const n = E.boxSelect(m, S.boxAdd); MC.ui.toast(n ? 'Выбрано: ' + MC.sels().length : 'В рамке ничего нет'); }
+        else { const n = E.boxSelect(m, S.boxAdd); if (!n) MC.ui.toast('В рамке ничего нет'); }
       }
       else if (mode === 'orbit' && tap && tap.moved < 10 && performance.now() - tap.t < 450) onTap(tap.x, tap.y);
       if (ptrs.size === 0) { mode = null; tap = null; } else if (ptrs.size === 1 && mode === 'pinch') mode = 'wait';
     };
     el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
-    el.addEventListener('wheel', (e) => { e.preventDefault(); if (MC.cam.fly) MC.camMove(0, 0, -e.deltaY * 0.12 * (S.flySpeed || 1)); else MC.cam.dist *= e.deltaY > 0 ? 1.1 : 0.9; }, { passive: false });
+    el.addEventListener('wheel', (e) => { e.preventDefault(); if (S.camLock || S.noZoom) return; if (MC.cam.fly) MC.camMove(0, 0, -e.deltaY * 0.12 * (S.flySpeed || 1)); else MC.cam.dist *= e.deltaY > 0 ? 1.1 : 0.9; }, { passive: false });
 
     function endStroke() { const c = E.stroke && E.stroke.changed; E.stroke = null; if (c) MC.commit(); }
     function panBy(dx, dy) {
@@ -550,7 +551,7 @@
       const hit = bone ? null : E.pick(x, y);
       const id = bone ? bone.id : hit ? hit.part.id : null;
       if (S.playMode) { if (id) MC.Script.click(id); return; }
-      if (S.tool === 'box') { if (id) MC.toggleSel(id); else MC.select(null); return; }
+      if (S.tool === 'box') { if (!id) { if (!S.boxAdd) MC.select(null); } else if (S.boxAdd) MC.toggleSel(id); else MC.select(id); return; }
       MC.select(id);
     }
   };

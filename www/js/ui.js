@@ -71,9 +71,10 @@
   U.setTool = (t) => {
     S.tool = t; if (t === 'paint' && S.playMode) MC.Script.stop();
     for (const k in toolBtns) toolBtns[k].classList.toggle('on', k === t);
-    $('#paintbar').hidden = t !== 'paint';
+    $('#paintbar').hidden = t !== 'paint'; if (t === 'paint' && U.drawPaintbar) U.drawPaintbar();
     if (U.updatePartbar) U.updatePartbar();
-    U.hint({ select: 'Коснитесь части, чтобы выбрать', move: 'Тяните стрелки в любую сторону — перемещение', rotate: 'Тяните цветные кольца — поворот', scale: 'Тяните кружки на концах — размер с одной стороны', paint: 'Рисуйте пальцем прямо по модели', box: 'Тяните рамку по экрану — выберутся все части внутри. Касание — добавить/убрать часть' }[t] || '');
+    if (U.updateBoxbar) U.updateBoxbar();
+    U.hint({ select: 'Коснитесь части, чтобы выбрать', move: 'Тяните стрелки в любую сторону — перемещение', rotate: 'Тяните цветные кольца — поворот', scale: 'Тяните кружки на концах — размер с одной стороны', paint: 'Рисуйте пальцем прямо по модели', box: '' }[t] || '');
   };
 
   /* ---------- шаги привязки (с выбором своего значения) ---------- */
@@ -83,10 +84,28 @@
     U.snapBtn.querySelector('.l').innerHTML = 'Шаг <small>' + fmtN(S.snapPos) + '</small>';
     U.rotBtn.querySelector('.l').innerHTML = 'Угол <small>' + (S.snapRot > 0 ? fmtN(S.snapRot) + '°' : 'своб') + '</small>';
   };
+  const save = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
   U.syncCam = () => {
     if (!U.flyBtn) return;
-    U.flyBtn.querySelector('.l').textContent = MC.cam.fly ? 'Полёт' : 'Орбита';
-    U.flyBtn.classList.toggle('on', !!MC.cam.fly);
+        U.flyBtn.querySelector('.l').textContent = (S.camLock ? '🔒 ' : '') + (MC.cam.fly ? 'Полёт' : 'Орбита');
+    U.flyBtn.classList.toggle('on', !!MC.cam.fly || !!S.camLock);
+  };
+  // меню камеры: режим, закрепить, зум, скорость
+  U.camPopup = () => {
+    const fs = S.flySpeed || 1, presets = [0.25, 0.5, 1, 2, 4];
+    const upd = () => { U.syncCam(); };
+    U.popup(U.flyBtn, [
+      [(MC.cam.fly ? '● ' : '○ ') + 'Полёт (взгляд на месте)', () => { MC.setFly(true); upd(); }],
+      [(!MC.cam.fly ? '● ' : '○ ') + 'Орбита (вокруг точки)', () => { MC.setFly(false); upd(); }],
+      [(S.camLock ? '🔒 Камера закреплена — открепить' : '🔓 Закрепить камеру'), () => { S.camLock = !S.camLock; upd(); U.toast(S.camLock ? 'Камера закреплена: пальцы, джойстик и ▲▼ её не двигают' : 'Камера свободна'); }],
+      [(S.noZoom ? '☐' : '☑') + ' Зум пальцами и колесом', () => { S.noZoom = !S.noZoom; save('mcs.nozoom', S.noZoom ? '1' : '0'); U.toast(S.noZoom ? 'Приближение камеры выключено' : 'Приближение камеры включено'); }],
+      ['⚡ Скорость полёта: ×' + fs + ' — изменить…', async () => {
+        const t = await U.prompt('Скорость полёта (число, например 0.3 или 3; 1 — обычная)', String(fs));
+        const n = parseFloat(String(t == null ? '' : t).replace(',', '.'));
+        if (isFinite(n) && n > 0 && n <= 50) { S.flySpeed = n; save('mcs.flySpeed', n); U.toast('Скорость полёта ×' + n); } else if (t != null) U.toast('Нужно число от 0.01 до 50');
+      }],
+      ...presets.map((v) => [(fs === v ? '● ' : '   ') + '×' + v, () => { S.flySpeed = v; save('mcs.flySpeed', v); }])
+    ]);
   };
   U.snapPopup = (kind, anchor) => {
     const pos = kind === 'pos', vals = pos ? [0.1, 0.25, 0.5, 1, 2, 4, 8, 16] : [1, 5, 15, 22.5, 45, 90];
@@ -103,14 +122,33 @@
   };
 
   /* ---------- нижняя панель выбранной части ---------- */
+  // выбор плотности пикселей (меньше пиксель = больше разрешение); меняет все выбранные части
+  U.resSelect = (cur, onDone, style) => {
+    const opts = MC.RES.concat(MC.RES.includes(cur) ? [] : [cur]).sort((a, b) => a - b);
+    const s = h('select', { class: 'mi', style: style || {}, onchange: async (e) => {
+      let v = e.target.value;
+      if (v === 'own') { const t = await U.prompt('Свой размер: пикселей на грань (2…256). Меньше число — крупнее пиксель, больше — мельче.', String(cur)); const n = Math.round(parseFloat(String(t == null ? '' : t).replace(',', '.'))); if (!(n >= 2 && n <= 256)) { e.target.value = cur; if (t != null) U.toast('Нужно число от 2 до 256'); return; } v = n; }
+      const n = A.setResAll(+v); MC.commit(); U.toast('Пикселей на грань: ' + v + (n > 1 ? ' · частей: ' + n : '')); if (onDone) onDone();
+    } }, opts.map((r) => h('option', { value: r, selected: r === cur }, r + '×' + r)), h('option', { value: 'own' }, 'Свой…'));
+    return s;
+  };
+  U.updateBoxbar = () => {
+    const el = $('#boxbar'); if (!el) return;
+    el.hidden = S.tool !== 'box' || S.playMode;
+    if (el.hidden) return;
+    const n = MC.sels().length;
+    el.replaceChildren(h('span', { class: 'bt' }, 'Рамка: тяните, чтобы выбрать' + (n ? ' · выбрано ' + n : '')),
+      h('button', { class: 'mc sm' + (S.boxAdd ? ' blue' : ''), onclick: () => { S.boxAdd = !S.boxAdd; U.updateBoxbar(); } }, S.boxAdd ? '+ Добавлять: ВКЛ' : '+ Добавлять'),
+      h('button', { class: 'mc sm', onclick: () => { MC.selectMany(S.model.parts.map((q) => q.id)); } }, 'Все'),
+      h('button', { class: 'mc sm', onclick: () => MC.select(null) }, 'Снять'),
+      h('button', { class: 'mc sm grn', onclick: () => U.setTool(MC.sels().length ? 'move' : 'select') }, 'Готово'));
+  };
   U.updatePartbar = () => {
     const el = $('#partbar'); if (!el) return;
-    const p = E.selPart(), n = MC.sels().length, boxT = S.tool === 'box';
-    el.hidden = !((p || boxT) && S.tool !== 'paint' && !S.playMode && !MC.Script.rt);
+    const p = E.selPart(), n = MC.sels().length;
+    el.hidden = !(p && S.tool !== 'paint' && !S.playMode && !MC.Script.rt);
     if (el.hidden) return;
     const sp = S.space === 'local', kids = [];
-    if (boxT) kids.push(tb(S.boxAdd ? '➕' : '🔄', S.boxAdd ? 'Добавлять' : 'Заменять', () => { S.boxAdd = !S.boxAdd; U.updatePartbar(); U.toast(S.boxAdd ? 'Рамка добавляет к выбранному' : 'Рамка заменяет выбор'); }),
-      tb('☑', 'Все', () => { MC.selectMany(S.model.parts.map((q) => q.id)); }), tb('✖', 'Снять', () => MC.select(null)), h('div', { class: 'sep' }));
     if (p) kids.push(h('span', { class: 'pn' }, n > 1 ? 'Выбрано: ' + n : p.name),
       tb('⧉', 'Копия', () => E.dup()), tb('📦', 'Группа', () => E.group()),
       tb(sp ? '🧭' : '🌍', sp ? 'Локально' : 'Мир', () => { S.space = sp ? 'world' : 'local'; try { localStorage.setItem('mcs.space', S.space); } catch (e) {} U.updatePartbar(); U.toast(S.space === 'local' ? 'Стрелки идут по осям части (как она повёрнута)' : 'Стрелки идут по осям мира'); }),
@@ -129,7 +167,7 @@
     gt.replaceChildren(mk('select', '⌖', 'Выбор'), mk('box', '⬚', 'Рамка'), mk('move', '✥', 'Двигать'), mk('scale', '⤢', 'Размер'), mk('rotate', '⟳', 'Поворот'), mk('paint', '🖌', 'Краска'),
       h('div', { class: 'sep' }),
       U.snapBtn = tb('📏', 'Шаг', () => U.snapPopup('pos', U.snapBtn)), U.rotBtn = tb('⟲', 'Угол', () => U.snapPopup('rot', U.rotBtn)),
-      U.flyBtn = tb('🕊', 'Полёт', () => { MC.setFly(!MC.cam.fly); U.syncCam(); U.toast(MC.cam.fly ? 'Полёт: палец крутит голову, джойстик летит вперёд' : 'Орбита: палец вращает вокруг точки'); }),
+      U.flyBtn = tb('🕊', 'Камера', () => U.camPopup()),
       tb('🎯', 'Фокус', () => IO.focusSel()),
       h('div', { class: 'sep' }), U.partBtn, tb('🎨', 'Текстура', () => A.openForSelection()), U.playBtn);
     U.syncSnap(); U.syncCam();
@@ -213,9 +251,16 @@
       kids.push(vec3('Центр ±', () => p.off, (v) => (p.off = v)));
       kids.push(h('p', { class: 'hint' }, '«Центр» — смещение кубика от шарнира (точки вращения). Рука: размер 4×12×4, центр 0, −4, 0 — тогда она качается от плеча.'));
       kids.push(h('div', { class: 'sect' }, 'Текстура и цвет'));
-      const res = MC.resOf(p.tex);
-      kids.push(h('div', { class: 'row' }, h('label', null, 'Цвет'), h('input', { type: 'color', value: p.color, onchange: (e) => { E.fillPart(p.id, e.target.value); MC.commit(); } }), h('button', { class: 'mc sm', onclick: () => { E.noise(p.id, 0.07); MC.commit(); } }, 'Шум')));
-      kids.push(h('div', { class: 'row' }, h('label', null, 'Пикселей'), h('select', { class: 'mi', onchange: (e) => { A.setRes(p, +e.target.value); MC.commit(); } }, MC.RES.concat(MC.RES.includes(res) ? [] : [res]).sort((a, b) => a - b).map((r) => h('option', { value: r, selected: r === res }, r + '×' + r + ' на грань')))));
+      const res = MC.resOf(p.tex), nSel = A.selTex().length;
+      kids.push(h('div', { class: 'row' }, h('label', null, 'Цвет'), h('input', { type: 'color', value: p.color, onchange: (e) => { A.selTex().forEach((q) => E.fillPart(q.id, e.target.value)); MC.commit(); } }), h('button', { class: 'mc sm', onclick: () => { A.selTex().forEach((q) => E.noise(q.id, 0.07)); MC.commit(); } }, 'Шум')));
+      kids.push(h('div', { class: 'row' }, h('label', null, 'Пикселей'), U.resSelect(res, () => renderPanel())));
+      kids.push(h('p', { class: 'hint' }, 'Размер пикселя в текстуре: чем число больше, тем мельче пиксели и тоньше рисунок (рисунок при смене сохраняется). ' + (nSel > 1 ? 'Цвет, шум, пиксели, поворот — для всех ' + nSel + ' выбранных частей.' : '')));
+      kids.push(h('div', { class: 'row' }, h('label', null, 'Текстура'),
+        h('button', { class: 'mc sm', title: 'Повернуть на 90° по часовой', onclick: () => { A.rotateAll(1); MC.commit(); } }, '⟳ 90°'),
+        h('button', { class: 'mc sm', title: 'Повернуть на 90° против часовой', onclick: () => { A.rotateAll(-1); MC.commit(); } }, '⟲ 90°'),
+        h('button', { class: 'mc sm', title: 'Зеркало', onclick: () => { A.flipAll(true); MC.commit(); } }, '↔'),
+        h('button', { class: 'mc sm', title: 'Зеркало', onclick: () => { A.flipAll(false); MC.commit(); } }, '↕')));
+      if (nSel > 1) kids.push(h('div', { class: 'row' }, h('button', { class: 'mc sm grn', onclick: () => { const n = A.copyTexToSel(); MC.commit(); U.toast('Текстура «' + p.name + '» скопирована на ' + n + ' ч.'); } }, '📋 Эту текстуру — на все выбранные')));
       kids.push(texPreview(p));
       kids.push(h('div', { class: 'row' }, h('button', { class: 'mc sm grn', onclick: () => A.editAtlas(p) }, '🎨 Мастерская (все грани)'), h('button', { class: 'mc sm', onclick: () => IO.pickFile('image/*', (f) => A.imageDialog(f)) }, '📥 Из файла')));
     }
@@ -459,11 +504,13 @@
     const sel = (cur, vals, on) => h('select', { class: 'mi', onchange: (e) => on(+e.target.value) }, vals.map(([v, l]) => h('option', { value: v, selected: v === cur }, l)));
     U.modal('Вид и привязка', h('div', null, snapRows(), h('div', { class: 'row' }, h('label', null, 'Сетка'), h('input', { type: 'checkbox', checked: S.showGrid, onchange: (e) => (S.showGrid = e.target.checked) })),
       h('div', { class: 'row' }, h('label', null, 'Поле зрения'), sel(Math.round((MC.cam.fov * 180) / Math.PI), [[30, '30°'], [50, '50°'], [70, '70°'], [90, '90°']], (v) => (MC.cam.fov = (v * Math.PI) / 180))),
-      h('div', { class: 'row' }, h('label', null, 'Скорость полёта'), sel(S.flySpeed, [[0.25, '×0.25'], [0.5, '×0.5'], [1, '×1'], [2, '×2'], [4, '×4']], (v) => { S.flySpeed = v; try { localStorage.setItem('mcs.flySpeed', v); } catch (e) {} })),
+      h('div', { class: 'row' }, h('label', null, 'Скорость полёта'), h('input', { class: 'mi', type: 'number', step: 'any', min: 0.01, max: 50, value: S.flySpeed, style: { width: '90px' }, onchange: (e) => { const n = parseFloat(e.target.value); if (n > 0) { S.flySpeed = Math.min(50, n); save('mcs.flySpeed', S.flySpeed); } } })),
+      h('div', { class: 'row' }, h('label', null, 'Зум пальцами / колесом'), h('input', { type: 'checkbox', checked: !S.noZoom, onchange: (e) => { S.noZoom = !e.target.checked; save('mcs.nozoom', S.noZoom ? '1' : '0'); } })),
+      h('div', { class: 'row' }, h('label', null, 'Закрепить камеру'), h('input', { type: 'checkbox', checked: !!S.camLock, onchange: (e) => { S.camLock = e.target.checked; U.syncCam(); } })),
       h('div', { class: 'row' }, h('label', null, 'Инверсия взгляда'), h('input', { type: 'checkbox', checked: S.invertLook, onchange: (e) => { S.invertLook = e.target.checked; try { localStorage.setItem('mcs.invert', e.target.checked ? '1' : '0'); } catch (er) {} } }))));
   };
   U.help = () => U.modal('Как пользоваться', h('div', { html: HELP }));
-  const HELP = `<p><b>Камера:</b> кнопка 🕊 переключает «Полёт» и «Орбиту». Полёт: один палец — осматриваться на месте, джойстик — лететь, ▲▼ — вверх/вниз, два пальца — вперёд-назад/сдвиг. «Фокус» — показать выбранную часть.</p>
+  const HELP = `<p><b>Камера:</b> кнопка 🕊 открывает меню: «Полёт»/«Орбита», 🔒 «Закрепить камеру» (ничего её не двигает), выключатель зума пальцами, своя скорость полёта. Полёт: один палец — осматриваться на месте, джойстик — лететь, ▲▼ — вверх/вниз, два пальца — вперёд-назад/сдвиг. «Фокус» — показать выбранную часть.</p>
 <p><b>Несколько частей:</b> инструмент ⬚ «Рамка» — тяните рамку, внутри выберутся все части; касание добавляет/убирает. Дальше двигайте, вращайте и масштабируйте их вместе. Стрелки идут по осям повёрнутой части (кнопка «Мир/Локально»).</p>
 <p><b>Шаг:</b> 📏 и ⟲ — шаг перемещения/размера (0.1, 0.5 … или «Свой…») и шаг угла.</p>
 <p><b>Части:</b> «Часть» → куб, цилиндр, кость. Выберите часть и тяните стрелки (Двигать — в обе стороны), кольца (Поворот), кружки на концах осей (Размер с одной стороны).</p>
@@ -484,11 +531,12 @@
         h('div', { style: { display: 'flex', flexDirection: 'column', gap: '4px' } },
           h('div', { style: { display: 'flex' } }, [['pencil', '✏'], ['eraser', '🧽'], ['fill', '🪣'], ['pick', '💧']].map(([id, i]) => h('button', { class: 'mc pt' + (P.tool === id ? ' on' : ''), onclick: () => { P.tool = id; draw(); } }, i))),
           h('div', { style: { display: 'flex', gap: '4px', alignItems: 'center' } },
-            h('select', { class: 'mi', style: { width: '72px' }, onchange: (e) => (P.size = +e.target.value) }, [1, 2, 3, 4, 6, 8].map((n) => h('option', { value: n, selected: n === P.size }, n + ' px'))),
-            h('input', { type: 'color', value: P.color, onchange: (e) => { P.color = e.target.value; draw(); } }), h('button', { class: 'mc sm', onclick: () => A.openForSelection() }, '🎨'))),
+            h('select', { class: 'mi', style: { width: '100px' }, onchange: (e) => (P.size = +e.target.value) }, [1, 2, 3, 4, 6, 8, 12, 16].map((n) => h('option', { value: n, selected: n === P.size }, 'Кисть ' + n))),
+            h('input', { type: 'color', value: P.color, onchange: (e) => { P.color = e.target.value; draw(); } }), h('button', { class: 'mc sm', onclick: () => A.openForSelection() }, '🎨')),
+          (() => { const q = E.selPart(); return q && !q.bone && q.tex ? h('div', { style: { display: 'flex', gap: '4px', alignItems: 'center', fontSize: '11px' } }, 'Пиксель', U.resSelect(MC.resOf(q.tex), draw, { width: '82px' })) : null; })()),
         h('div', { class: 'pal' }, PAL.map((c) => h('i', { class: c.toLowerCase() === P.color.toLowerCase() ? 'on' : '', style: { background: c }, onclick: () => { P.color = c; draw(); } }))));
     };
-    draw(); MC.on('paintchange', draw); U.drawPaintbar = draw;
+    draw(); MC.on('paintchange', draw); MC.on('select', () => { if (S.tool === 'paint') draw(); }); U.drawPaintbar = draw;
   }
 
   /* ---------- джойстик и кнопки ---------- */
@@ -514,7 +562,7 @@
     document.documentElement.style.setProperty('--dirt', 'url(' + c.toDataURL() + ')');
     buildTop(); buildDock(); buildPaintbar(); buildControls();
     MC.on('structure', () => { U.updatePartbar(); renderPanel(); U.syncHistory(); });
-    MC.on('select', () => { U.updatePartbar(); if (['tree', 'props', 'anim'].includes(U.panel)) renderPanel(); });
+    MC.on('select', () => { U.updatePartbar(); U.updateBoxbar(); if (['tree', 'props', 'anim'].includes(U.panel)) renderPanel(); });
     MC.on('live', refreshFields);
     MC.on('change', () => { IO.autosave(); U.syncHistory(); });
     MC.on('tool', (t) => U.setTool(t));

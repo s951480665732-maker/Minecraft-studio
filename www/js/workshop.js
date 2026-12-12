@@ -201,7 +201,7 @@
       h('div', { class: 'btns' },
         h('button', { class: 'mc', onclick: go(() => A.openWorkshop({ title: nm, img: im, name: nm, applyLabel: 'В библиотеку', onApply: async (r) => { await A.TexLib.save(r, nm); U.toast('Сохранено в библиотеку'); MC.emit('texlib'); } })) }, '🎨 Править в мастерской'),
         h('button', { class: 'mc', onclick: go(() => A.skinDialog(im)) }, '🧍 Это скин игрока'),
-        h('button', { class: 'mc', disabled: !sel || sel.bone, onclick: go(() => { A.applyToPart(sel, im, 'all'); MC.commit(); U.toast('Наложено на «' + sel.name + '»'); }) }, '🧊 На выбранный куб (все грани)'),
+        h('button', { class: 'mc', disabled: !sel || sel.bone, onclick: go(() => { const n = A.applyAll(im, 'all'); MC.commit(); U.toast('Наложено: ' + n); }) }, '🧊 На ' + (E.sels().length > 1 ? 'все выбранные (' + E.sels().length + ')' : 'выбранный куб') + ' (все грани)'),
         h('button', { class: 'mc', onclick: go(() => A.paintingDialog(im)) }, '🖼 Сделать картину'),
         h('button', { class: 'mc', onclick: go(() => A.discDialog(im)) }, '💿 Этикетка диска'),
         h('button', { class: 'mc', onclick: go(async () => { await A.TexLib.save(im, nm); U.toast('Сохранено в библиотеку'); MC.emit('texlib'); }) }, '📚 В библиотеку'))));
@@ -267,7 +267,7 @@
         imgSources((im) => { o.img = im; draw(); }, 'Этикетка диска'),
         o.img ? h('div', { class: 'row' }, h('button', { class: 'mc sm', onclick: () => { o.img = null; draw(); } }, '✕ Убрать картинку')) : null,
         h('div', { class: 'row' }, h('label', null, 'Размер'), sel([[12, '12 px'], [16, '16 px (как в игре)'], [24, '24 px'], [32, '2 блока']], o.size, (v) => (o.size = v))),
-        h('div', { class: 'row' }, h('label', null, 'Детали'), sel([[32, '32'], [64, '64'], [128, '128']], o.res, (v) => { o.res = v; draw(); })),
+        h('div', { class: 'row' }, h('label', null, 'Детали'), sel([[32, '32'], [64, '64'], [128, '128'], [256, '256']], o.res, (v) => { o.res = v; draw(); })),
         h('div', { class: 'row' }, h('label', null, 'Имя'), h('input', { class: 'mi', value: o.name, onchange: (e) => (o.name = e.target.value.trim() || 'Диск') })),
         h('button', { class: 'mc grn', onclick: () => { const p = A.makeDisc(o); if (!S.model.scripts.some((s) => s.name === 'Крутить диск')) S.model.scripts.push({ id: MC.uid(), name: 'Крутить диск', code: "// Нажмите ▶ Игра — диск вращается, касание — звук\nconst d = part('" + p.name + "');\nonUpdate((dt) => { if (d) d.rot.z += 120 * dt; });\nonClick('" + p.name + "', () => beep(660, 0.2));\n" }); MC.select(p.id); MC.commit(); IO.frame(); m.close(); U.toast('Диск создан'); } }, '✔ Создать'));
     };
@@ -281,12 +281,12 @@
       const lib = A.TexLib.list, sel = E.selPart();
       body.replaceChildren(
         h('div', { class: 'row' },
-          [16, 32, 64, 128].map((n) => h('button', { class: 'mc sm grn', onclick: () => { m.close(); newBlank(n, n, async (im) => { const nme = await U.prompt('Название текстуры', 'Текстура ' + n); if (nme) { await A.TexLib.save(im, nme); MC.emit('texlib'); } }); } }, '+ ' + n + '²')),
+          [16, 32, 64, 128, 256].map((n) => h('button', { class: 'mc sm grn', onclick: () => { m.close(); newBlank(n, n, async (im) => { const nme = await U.prompt('Название текстуры', 'Текстура ' + n); if (nme) { await A.TexLib.save(im, nme); MC.emit('texlib'); } }); } }, '+ ' + n + '²')),
           h('button', { class: 'mc sm', onclick: () => IO.pickFile('image/*', async (f) => { const im = await A.loadFileImg(f); await A.TexLib.save(im, f.name.replace(/\.[^.]+$/, '')); draw(); }) }, '📥 PNG')),
         h('p', { class: 'hint' }, 'Свои текстуры хранятся в приложении. Нарисуйте — и накладывайте на кубики, картины, диски. ' + (sel && !sel.bone ? 'Выбрано: «' + sel.name + '».' : 'Чтобы наложить на куб, сначала выберите его.')),
         lib.length ? lib.map((t) => h('div', { class: 'mrow' }, h('img', { src: t.thumb }), h('div', { class: 't' }, t.name, h('small', null, t.w + '×' + t.h)),
           h('button', { class: 'mc sm', title: 'Править', onclick: async () => { const im = await A.TexLib.load(t.id); m.close(); A.openWorkshop({ title: t.name, img: im, name: t.name, libId: t.id, applyLabel: 'Сохранить', onApply: async (r) => { await A.TexLib.save(r, t.name, t.id); MC.emit('texlib'); } }); } }, '✎'),
-          h('button', { class: 'mc sm', title: 'На выбранный куб', disabled: !sel || sel.bone, onclick: async () => { const im = await A.TexLib.load(t.id); A.applyToPart(sel, im, 'all'); MC.commit(); U.toast('Наложено'); } }, '🧊'),
+          h('button', { class: 'mc sm', title: 'На выбранные', disabled: !sel || sel.bone, onclick: async () => { const im = await A.TexLib.load(t.id); const n = A.applyAll(im, 'all'); MC.commit(); U.toast('Наложено: ' + n); } }, '🧊'),
           h('button', { class: 'mc sm', title: 'Картина', onclick: async () => { const im = await A.TexLib.load(t.id); m.close(); A.paintingDialog(im); } }, '🖼'),
           h('button', { class: 'mc sm', title: 'Диск', onclick: async () => { const im = await A.TexLib.load(t.id); m.close(); A.discDialog(im); } }, '💿'),
           h('button', { class: 'mc sm red', onclick: async () => { if (await U.confirm('Удалить «' + t.name + '»?')) { await A.TexLib.remove(t.id); draw(); } } }, '🗑'))) : h('p', null, 'Пока пусто.'));

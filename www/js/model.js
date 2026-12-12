@@ -26,8 +26,27 @@
   MC.texVer = 1;
   MC.touchTex = (p) => { p.tv = ++MC.texVer; };
 
-  /* ---------- текстуры (атлас: 6 граней в ряд, каждая res×res; res = 8..128) ---------- */
-  MC.RES = [8, 16, 32, 64, 128];
+  /* ---------- текстуры (атлас: 6 граней в ряд, каждая res×res; res = 4..256) ---------- */
+  MC.RES = [4, 8, 16, 32, 64, 128, 256];
+  // повернуть каждую грань атласа на 90°·q по часовой (q=-1 — против)
+  MC.rotateTex = (tex, q) => {
+    const r = MC.resOf(tex), out = new Uint8ClampedArray(tex.length); q = ((q % 4) + 4) % 4;
+    for (let f = 0; f < 6; f++) for (let y = 0; y < r; y++) for (let x = 0; x < r; x++) {
+      let sx = x, sy = y;
+      for (let k = 0; k < q; k++) { const t = sx; sx = sy; sy = r - 1 - t; } // обратное отображение для поворота по часовой
+      const si = (sy * 6 * r + f * r + sx) * 4, di = (y * 6 * r + f * r + x) * 4;
+      out[di] = tex[si]; out[di + 1] = tex[si + 1]; out[di + 2] = tex[si + 2]; out[di + 3] = tex[si + 3];
+    }
+    return out;
+  };
+  MC.flipTex = (tex, horiz) => {
+    const r = MC.resOf(tex), out = new Uint8ClampedArray(tex.length);
+    for (let f = 0; f < 6; f++) for (let y = 0; y < r; y++) for (let x = 0; x < r; x++) {
+      const sx = horiz ? r - 1 - x : x, sy = horiz ? y : r - 1 - y, si = (sy * 6 * r + f * r + sx) * 4, di = (y * 6 * r + f * r + x) * 4;
+      out[di] = tex[si]; out[di + 1] = tex[si + 1]; out[di + 2] = tex[si + 2]; out[di + 3] = tex[si + 3];
+    }
+    return out;
+  };
   MC.makeTex = (color, res) => {
     res = res || 16;
     const t = new Uint8ClampedArray(6 * res * res * 4);

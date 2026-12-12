@@ -87,6 +87,18 @@
     MC.touchTex(p);
   };
   A.setRes = (p, res) => { if (!p || p.bone) return; p.tex = MC.resample(p.tex, res); MC.touchTex(p); };
+  // ---- операции сразу над всеми выбранными частями ----
+  A.selTex = () => MC.Edit.sels().filter((p) => !p.bone && p.tex);
+  A.setResAll = (res) => { const l = A.selTex(); l.forEach((p) => A.setRes(p, res)); return l.length; };
+  A.rotateAll = (q) => { const l = A.selTex(); l.forEach((p) => { p.tex = MC.rotateTex(p.tex, q); MC.touchTex(p); }); return l.length; };
+  A.flipAll = (horiz) => { const l = A.selTex(); l.forEach((p) => { p.tex = MC.flipTex(p.tex, horiz); MC.touchTex(p); }); return l.length; };
+  A.applyAll = (img, faces) => { const l = A.selTex(); l.forEach((p) => A.applyToPart(p, img, faces || 'all')); return l.length; };
+  // скопировать текстуру главной части на остальные выбранные (с подгонкой плотности пикселей)
+  A.copyTexToSel = () => {
+    const src = MC.Edit.selPart(); if (!src || src.bone) return 0; let n = 0;
+    A.selTex().forEach((p) => { if (p === src) return; p.tex = MC.resample(src.tex, MC.resOf(p.tex) > MC.resOf(src.tex) ? MC.resOf(p.tex) : MC.resOf(src.tex)); p.color = src.color; MC.touchTex(p); n++; });
+    return n;
+  };
 
   /* ================= скин игрока (64×64 / 64×32) ================= */
   const BOX = {

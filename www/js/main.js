@@ -13,7 +13,7 @@
   async function boot() {
     const gl = document.getElementById('gl'), ov = document.getElementById('ov');
     try { MC.R.init(gl); } catch (e) { document.body.insertAdjacentHTML('beforeend', '<div style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;background:#222;color:#fff;z-index:99">Не удалось запустить 3D (WebGL): ' + e.message + '</div>'); return; }
-    try { S.flySpeed = parseFloat(localStorage.getItem('mcs.flySpeed')) || 1; S.invertLook = localStorage.getItem('mcs.invert') === '1'; S.space = localStorage.getItem('mcs.space') || 'local'; if (localStorage.getItem('mcs.fly') !== '0') MC.setFly(true); } catch (e) { MC.setFly(true); }
+    try { S.flySpeed = parseFloat(localStorage.getItem('mcs.flySpeed')) || 1; S.invertLook = localStorage.getItem('mcs.invert') === '1'; S.noZoom = localStorage.getItem('mcs.nozoom') === '1'; S.space = localStorage.getItem('mcs.space') || 'local'; if (localStorage.getItem('mcs.fly') !== '0') MC.setFly(true); } catch (e) { MC.setFly(true); }
     await IO.Store.init(); await MC.Assets.TexLib.init();
     MC.Edit.init(ov); U.init();
     let m = null;
@@ -27,7 +27,8 @@
       const dt = Math.min(0.1, (now - prev) / 1000); prev = now;
       // джойстик: двигает точку, вокруг которой вращается камера
       const c = MC.cam;
-      if (c.fly) {
+      if (S.camLock) { /* камера закреплена */ }
+      else if (c.fly) {
         const sp = 70 * (S.flySpeed || 1) * dt;
         if (U.joy[0] || U.joy[1]) MC.camMove(U.joy[0] * sp, 0, -U.joy[1] * sp);
         if (U.vert) MC.camMove(0, U.vert * sp, 0);
